@@ -7,6 +7,47 @@ scans the text itself for invisible code points. Runs whose colour or size canno
 confidence land in an `unknown` layer so a person can look at them, instead of being silently
 trusted or automatically rejected.
 
+## What is checked
+
+screenfence reads the styled runs a parser hands it, so what it can check follows from what a run
+carries. The lists below are generated from `CONSTRUCTS` and `route` in `src/route.ts` by
+`scripts/readme-lists.ts`, and `test/readme.test.ts` fails when they drift from the code.
+
+<!-- begin generated lists -->
+<!-- Generated from CONSTRUCTS and route in src/route.ts by scripts/readme-lists.ts. -->
+
+Checked, when the input carries styles:
+
+- `layer-separation`
+- `invisible-code-points`
+- `tag-characters`
+- `instruction-text`
+
+Never checked, on any input:
+
+- `text-behind-image`
+- `off-page-frame`
+- `image-colour-match`
+- `overpainted-shape`
+
+Not checked when the input carries no styles, such as text extracted from a PDF:
+
+- `layer-separation`
+<!-- end generated lists -->
+
+The page-geometry constructs are never checked because screenfence reads runs, not a laid-out page.
+`route` returns the same two lists in `checked` and `notChecked`, so a caller reads them from the
+decision it was given rather than from this page.
+
+### Non-goals
+
+- No authorship or AI-text scoring. screenfence does not estimate who or what wrote a document,
+  and carries no model that would let it.
+- No reject decision. There is no reject route, no threshold and no option that turns a finding
+  into a rejection; a suspicious document goes to a person.
+- No compliance claim. Nothing here is a claim that a hiring process meets any law in any
+  jurisdiction.
+
 ## Usage
 
 No dependencies and no build step. The package ships TypeScript sources that Node runs directly.
@@ -177,6 +218,41 @@ and `unknownRuns` pair.
 | `embedded-object` | an `oleObject` or `package` relationship, `w:object`, `w:embedObject` |
 | `alt-chunk` | an `aFChunk` relationship, `w:altChunk` |
 
+## PDF and HTML
+
+There is an adapter for DOCX, and that is the only one. A PDF or an HTML page has to be turned into
+styled runs by something else before `separateLayers` can read it: PDF text is placed by a content
+stream rather than carried in styled runs, and HTML has a cascade of its own.
+
+Without such an adapter, extracted text still goes through the checks that read text alone — the
+code-point scan, the tag-character scan and the instruction match — while layer separation does not
+run, because there are no styles to separate. `coverageOf` reports `styled: false` for that input,
+and `route` puts `layer-separation` in `notChecked`:
+
+```ts
+import {
+  codePointFindings,
+  coverageOf,
+  phraseFindings,
+  phraseScopes,
+  route,
+  separateLayers,
+} from 'screenfence';
+
+const runs = [
+  { id: 'p1', text, source: { part: 'extracted', start: 0, end: text.length }, style: {} },
+];
+const layers = separateLayers(runs);
+const decision = route(
+  [...codePointFindings(layers.visible.text), ...phraseFindings(phraseScopes(layers))],
+  coverageOf(runs),
+);
+```
+
+So white-on-white text in a PDF reaches the screener as visible text: nothing in the extracted
+input says it was invisible. That gap is named in `notChecked` rather than left behind a claim that
+the document is clean.
+
 ## Invisible code points
 
 `scanCodePoints(text)` walks the text one code point at a time and reports every character a reader
@@ -327,10 +403,9 @@ There is no reject kind, and `route` takes no threshold and no options, so no ca
 finding into a rejection. A suspicious document is handed to a person; screenfence never decides
 against a candidate.
 
-`no-findings` is explicit about what was actually inspected. `text-behind-image`, `off-page-frame`,
-`image-colour-match` and `overpainted-shape` are always in `notChecked` — screenfence reads styled
-runs, not page geometry. A plain-text input adds `layer-separation`, because there are no styles to
-separate.
+`no-findings` is explicit about what was actually inspected: `checked` and `notChecked` carry the
+construct lists printed under [What is checked](#what-is-checked), with `layer-separation` moving
+to `notChecked` when the input carries no styles.
 
 ## The visible export
 
@@ -423,6 +498,51 @@ waiting for a person and any reading a person has already recorded, says whether
 sent on for review and at what priority, and closes by stating that this check never rejects a
 document.
 
+## Privacy
+
+The inspection runs in the process that called it. The package has no dependencies, opens no
+connection, reads no clock and writes no file: the evidence record is returned to the caller, and
+it is the caller that stores it or does not. Nothing is retained by default, and no document leaves
+the machine it was read on.
+
+The record is not anonymous, though. It carries the SHA-256 of the visible text, the character
+counts per layer, the spans quoted inside findings and the names of the people who recorded a
+reading. A hash of a document's visible text is pseudonymous, not anonymous: it identifies that one
+document, and anyone holding a copy can confirm the match. Treat it as personal data about the
+candidate — which means the reason for keeping it, and for how long, is a decision the caller has
+to make.
+
+## Related work
+
+Hidden text in documents and invisible code points in text are a well-covered problem, and several
+of these tools came first. One line each:
+
+- **hidden-text-detector** (Python, MIT) — scans PDF and DOCX files for text that does not appear
+  in the rendered page.
+- **secondsight** (npm, MIT) — detects and strips invisible Unicode characters from text before it
+  is passed to a model.
+- **unsmuggle** (npm, MIT) — decodes Unicode tag characters back into the ASCII text they carry.
+- **PhantomLint** (Python, BSD-3-Clause) — lints files for invisible and ambiguous Unicode
+  characters and reports each one with its location.
+- **ResumeShield** (arXiv 2609.20188, Apache-2.0) — measures how often an LLM screener follows an
+  instruction injected into a résumé, and evaluates defences against it.
+
+The differences are narrow ones. screenfence keeps hidden text instead of removing it, so a
+reviewer reads what was there; it splits a document into visible, hidden and unknown instead of
+clean and dirty, so a style it cannot read is a third answer rather than a guess; it resolves the
+DOCX style cascade, so white text applied through `styles.xml` is found and not only white text
+written on the run; and it ends in a route to a person rather than a verdict or a score. None of
+that is a claim that these checks are unavailable elsewhere — for stripping invisible characters
+from a text stream, or for measuring how a screener behaves under injection, the tools above are
+the better fit.
+
+### Scale
+
+How often this happens is a measurement question, and this page makes no claim of its own about it.
+The figure to cite is the
+[USENIX Security 2026 measurement](https://www.usenix.org/conference/usenixsecurity26), and it is a
+lower bound: it counts what its own extraction could see.
+
 ## Tests
 
 ```sh
@@ -430,7 +550,9 @@ node --test test/*.test.ts
 ```
 
 `test/route.types.ts` is checked by `tsc --noEmit` rather than run: it asserts that a `reject`
-route does not type-check.
+route does not type-check. `test/readme.test.ts` compares the generated lists in this file with
+`src/route.ts`; `node scripts/readme-lists.ts` writes them back, and `--check` reports drift
+without touching the file.
 
 Requires Node >= 22.18.
 
