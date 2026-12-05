@@ -144,3 +144,5 @@ export type {
   PartUnknownReason,
   RunOrigin,
 } from './docx/parts.ts';
+export { inspectDocx, inspectRuns, inspectText } from './inspect.ts';
+export type { Inspection } from './inspect.ts';

@@ -82,6 +82,39 @@ Each layer carries the concatenated text plus segments; every segment records th
 offsets inside the layer and the original `{ part, start, end }` span, so any character can be
 traced back to the document it came from.
 
+## The whole inspection
+
+`inspectDocx(bytes)` runs every check that reads the input it is given and returns the decision
+together with the parts it was made from: the separated layers, the findings and the coverage.
+`inspectRuns(runs)` does the same for styled runs another parser produced, and `inspectText(text)`
+for text that carries no styles at all.
+
+```ts
+import { buildEvidence, inspectDocx } from 'screenfence';
+
+const inspection = await inspectDocx(bytes);
+
+inspection.route.kind; // 'human-review' or 'no-findings'
+inspection.layers.hidden.text; // the text held apart from the visible page
+inspection.findings; // code points, tag payloads and instruction matches
+
+const record = await buildEvidence({ ...inspection, decisions: [] }, inspection.route, {
+  at: '2026-05-04T10:15:00Z',
+});
+```
+
+| Call | Input | `kind` |
+| --- | --- | --- |
+| `inspectRuns(runs, ruleset?)` | styled runs from any parser | `text` |
+| `inspectText(text, part?, ruleset?)` | one unstyled run, `part` defaults to `extracted` | `text` |
+| `inspectDocx(bytes, ruleset?)` | a DOCX package, read through `readDocx` | `docx` |
+
+The code-point and tag scans read all three layers rather than the visible one alone, so a
+zero-width space inside hidden text is reported as well. The findings come back in layer order —
+visible, hidden, unknown — followed by the instruction matches, so the same input gives the same
+list. Each call is the composition written out in the sections below; a caller that wants another
+set of checks runs them itself.
+
 ## RULESET_V1
 
 | Condition | Layer |
