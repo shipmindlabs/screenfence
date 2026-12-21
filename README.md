@@ -471,13 +471,18 @@ The export carries the visible text plus one segment per exported run —
 that did it. A run resolved as `hidden` is not in the text and not in the segments.
 
 `resolveUnknown(doc, decisions)` takes one decision per run and returns a new document; the one it
-was given is not touched, and a refused call records nothing. There is no default, no bulk flag and
-no option that resolves a run without a named person deciding it.
+was given is not touched, and a refused call records nothing. A decision names exactly one run and
+one of the two verdicts, so a run id a foreign parser put on two runs is refused rather than
+releasing both, and a verdict that is neither `visible` nor `hidden` is refused rather than read as
+hidden. There is no default, no bulk flag and no option that resolves a run without a named person
+deciding it.
 
 | Refused | `code` |
 | --- | --- |
 | the id names no run in the document | `no-such-run` |
+| the id names more than one run in the document | `ambiguous-run` |
 | the run is not in the unknown layer | `not-unknown-run` |
+| `as` is neither `visible` nor `hidden` | `not-a-verdict` |
 | `by` is empty or only whitespace | `no-decider` |
 | a second decision for a run already resolved | `already-decided` |
 

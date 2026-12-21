@@ -33,7 +33,9 @@ export type VisibleExport = {
 
 export const RESOLUTION_REFUSAL_CODES = [
   'no-such-run',
+  'ambiguous-run',
   'not-unknown-run',
+  'not-a-verdict',
   'no-decider',
   'already-decided',
 ] as const;
@@ -64,8 +66,28 @@ export class UnresolvedVisibilityError extends Error {
 
 const isUnknown = (run: StyledRun): boolean => classifyRun(run).layer === 'unknown';
 
+const isVerdict = (as: VisibilityVerdict): boolean =>
+  (VISIBILITY_VERDICTS as readonly string[]).includes(as);
+
 const decisionsById = (doc: VisibilityDocument): Map<string, VisibilityDecision> =>
   new Map(doc.decisions.map((decision): [string, VisibilityDecision] => [decision.runId, decision]));
+
+// A foreign parser can hand over two runs with the same id, so every run under an id is kept.
+const runsById = (doc: VisibilityDocument): Map<string, StyledRun[]> => {
+  const byId = new Map<string, StyledRun[]>();
+
+  for (const run of doc.runs) {
+    const named = byId.get(run.id);
+
+    if (named === undefined) {
+      byId.set(run.id, [run]);
+    } else {
+      named.push(run);
+    }
+  }
+
+  return byId;
+};
 
 export const documentOf = (runs: readonly StyledRun[]): VisibilityDocument => ({
   runs: [...runs],
@@ -119,12 +141,13 @@ export const resolveUnknown = (
   doc: VisibilityDocument,
   decisions: readonly VisibilityDecision[],
 ): VisibilityDocument => {
-  const runs = new Map(doc.runs.map((run): [string, StyledRun] => [run.id, run]));
+  const byId = runsById(doc);
   const decided = decisionsById(doc);
   const added: VisibilityDecision[] = [];
 
   for (const decision of decisions) {
-    const run = runs.get(decision.runId);
+    const named = byId.get(decision.runId) ?? [];
+    const run = named[0];
 
     if (run === undefined) {
       throw new ResolutionRefusal(
@@ -134,11 +157,27 @@ export const resolveUnknown = (
       );
     }
 
+    if (named.length > 1) {
+      throw new ResolutionRefusal(
+        'ambiguous-run',
+        decision.runId,
+        `the document carries ${named.length} runs named ${decision.runId}`,
+      );
+    }
+
     if (!isUnknown(run)) {
       throw new ResolutionRefusal(
         'not-unknown-run',
         decision.runId,
         `run ${decision.runId} is not in the unknown layer`,
+      );
+    }
+
+    if (!isVerdict(decision.as)) {
+      throw new ResolutionRefusal(
+        'not-a-verdict',
+        decision.runId,
+        `"${decision.as}" on run ${decision.runId} is neither visible nor hidden`,
       );
     }
 

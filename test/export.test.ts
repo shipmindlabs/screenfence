@@ -10,7 +10,12 @@ import {
   resolveUnknown,
   unresolvedRunIds,
 } from '../src/export.ts';
-import type { ResolutionRefusalCode, VisibilityDecision, VisibilityDocument } from '../src/export.ts';
+import type {
+  ResolutionRefusalCode,
+  VisibilityDecision,
+  VisibilityDocument,
+  VisibilityVerdict,
+} from '../src/export.ts';
 import type { Style, StyledRun } from '../src/runs.ts';
 
 const VISIBLE: Style = { color: 'black', background: 'white', sizePt: 11 };
@@ -44,7 +49,7 @@ const twoUnknowns = (): VisibilityDocument =>
 
 const decision = (
   runId: string,
-  as: 'visible' | 'hidden',
+  as: VisibilityVerdict,
   by = 'dana@example.com',
 ): VisibilityDecision => ({ runId, as, by, at: '2026-05-04T10:15:00Z' });
 
@@ -178,10 +183,14 @@ test('every exported character maps back to its run and source offsets', () => {
   assert.equal(covered, exported.text.length);
 });
 
+// A JavaScript caller is held to no type, so the verdict is forced past the one the API declares.
+const NOT_A_VERDICT = 'reject' as unknown as VisibilityVerdict;
+
 const CASES: Array<[string, ResolutionRefusalCode, VisibilityDecision[]]> = [
   ['a run id the document does not carry', 'no-such-run', [decision('r9', 'visible')]],
   ['a run in the visible layer', 'not-unknown-run', [decision('r1', 'hidden')]],
   ['a run in the hidden layer', 'not-unknown-run', [decision('r3', 'visible')]],
+  ['a verdict that is neither visible nor hidden', 'not-a-verdict', [decision('r2', NOT_A_VERDICT)]],
   ['an empty by', 'no-decider', [decision('r2', 'visible', '')]],
   ['a by of spaces only', 'no-decider', [decision('r2', 'visible', '   ')]],
   [
@@ -215,6 +224,26 @@ test('refuse already-decided: a second decision for a run already resolved', () 
   assert.equal(exportVisible(resolved).text, BODY.slice(0, 44) + BODY.slice(52));
 });
 
+test('refuse ambiguous-run: two unknown runs share one id', () => {
+  const doc = documentOf([
+    run('r1', 0, 18, VISIBLE),
+    run('r2', 18, 44, UNREADABLE),
+    run('r2', 44, 52, UNREADABLE),
+  ]);
+
+  assert.deepEqual(unresolvedRunIds(doc), ['r2', 'r2']);
+
+  const refusal = refused(() => resolveUnknown(doc, [decision('r2', 'visible')]));
+
+  assert.equal(refusal.name, 'ResolutionRefusal');
+  assert.equal(refusal.code, 'ambiguous-run');
+  assert.equal(refusal.runId, 'r2');
+  assert.ok(refusal.message.startsWith('ambiguous-run: '));
+
+  assert.deepEqual(doc.decisions, []);
+  assert.deepEqual(heldBack(doc).runIds, ['r2', 'r2']);
+});
+
 test('a refused call records none of its decisions', () => {
   const doc = twoUnknowns();
   const refusal = refused(() =>
@@ -228,6 +257,9 @@ test('a refused call records none of its decisions', () => {
 
 test('every refusal code is pinned by a decision', () => {
   const covered = new Set<ResolutionRefusalCode>(CASES.map(([, code]) => code));
+
+  // ambiguous-run needs a document the shared fixture cannot carry, so it has its own test.
+  covered.add('ambiguous-run');
 
   assert.deepEqual(
     [...RESOLUTION_REFUSAL_CODES].filter((code) => !covered.has(code)),
