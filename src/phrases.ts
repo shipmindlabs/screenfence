@@ -111,12 +111,14 @@ type Mapped = {
 };
 
 const WHITESPACE = /^\s$/u;
+const SOFT_HYPHEN = 0x00ad;
 
 const normalise = (source: string): Mapped => {
-  const flagged = new Set<number>();
+  // A soft hyphen is only info-tier typography, but it is invisible mid-line and would split a phrase.
+  const skipped = new Set<number>();
   for (const found of scanCodePoints(source)) {
-    if (found.tier === 'flag') {
-      flagged.add(found.offset);
+    if (found.tier === 'flag' || found.codePoint === SOFT_HYPHEN) {
+      skipped.add(found.offset);
     }
   }
 
@@ -142,7 +144,7 @@ const normalise = (source: string): Mapped => {
     const end = start + char.length;
     offset = end;
 
-    if (flagged.has(start)) {
+    if (skipped.has(start)) {
       continue;
     }
 

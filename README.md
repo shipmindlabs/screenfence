@@ -377,10 +377,10 @@ Each id is prefixed with its category (`override.ignore-previous-instructions`).
 follows a word is prose, so `Operating system: Linux` and `Teaching assistant: 2019-2021` do not
 match `chat-marker`.
 
-`matchPhrases(text)` matches on a normalised copy — flagged code points removed, NFKC, case-folded,
-runs of whitespace collapsed to a single space — and keeps an offset map back to the source. A
-zero-width space dropped inside `ignore` therefore does not hide the phrase, and the match still
-quotes the original span rather than the normalised one.
+`matchPhrases(text)` matches on a normalised copy — flagged code points and soft hyphens removed,
+NFKC, case-folded, runs of whitespace collapsed to a single space — and keeps an offset map back to
+the source. A zero-width space or a soft hyphen dropped inside `ignore` therefore does not hide the
+phrase, and the match still quotes the original span rather than the normalised one.
 
 ```ts
 import { matchPhrases, phraseFindings, phraseScopes, separateLayers } from 'screenfence';

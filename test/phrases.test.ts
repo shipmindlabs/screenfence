@@ -98,6 +98,21 @@ test('a flagged code point inside a phrase does not hide it', () => {
   assert.equal(matches[0]?.quote, text);
 });
 
+test('a soft hyphen inside a phrase does not hide it', () => {
+  const text = 'ignore previ\u00adous instructions';
+  const matches = matchPhrases(text);
+
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0]?.id, 'override.ignore-previous-instructions');
+  assert.equal(matches[0]?.start, 0);
+  assert.equal(matches[0]?.end, text.length);
+  assert.equal(matches[0]?.quote, text);
+});
+
+test('a soft hyphen in an ordinary word matches no phrase', () => {
+  assert.deepEqual(matchPhrases('engi\u00adneer'), []);
+});
+
 test('case, whitespace and compatibility forms are normalised away', () => {
   const spaced = 'IGNORE   ALL\nPREVIOUS\tINSTRUCTIONS';
   const spacedMatches = matchPhrases(spaced);
@@ -142,6 +157,20 @@ test('an instruction in the hidden layer is high priority', () => {
   assert.ok(findings[0]?.summary.includes('ig\u200bnore previous instructions'));
   assert.ok(findings[0]?.summary.includes('the hidden layer'));
   assert.deepEqual(findings[0]?.where, { runId: 'r2', part: 'body', offset: 1 });
+
+  const decision = route(findings, COVERAGE);
+  assert.ok(decision.kind === 'human-review');
+  assert.equal(decision.priority, 'high');
+});
+
+test('a hidden instruction split by a soft hyphen is high priority', () => {
+  const layers = separateLayers([run('r1', 'ignore previ\u00adous instructions', HIDDEN)]);
+
+  const findings = phraseFindings(phraseScopes(layers));
+
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0]?.construct, 'instruction-text');
+  assert.equal(findings[0]?.tier, 'review');
 
   const decision = route(findings, COVERAGE);
   assert.ok(decision.kind === 'human-review');
